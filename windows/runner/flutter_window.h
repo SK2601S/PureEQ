@@ -44,6 +44,12 @@ class FlutterWindow : public Win32Window {
   // control whichever app is playing (Spotify, browser, VLC, …).
   void SetUpMediaChannel();
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> media_channel_;
+
+  // App helpers ("skeq/app"): runAsAdmin starts a program elevated in a
+  // given working folder (Equalizer APO's Device Selector needs its own
+  // folder to find its Qt plugins).
+  void SetUpAppChannel();
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> app_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

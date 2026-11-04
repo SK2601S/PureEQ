@@ -164,9 +164,7 @@ class SoundNotifier extends Notifier<SoundState> {
   /// Opens Equalizer APO's device selector to tick devices (asks for admin).
   Future<bool> openDeviceSelector() async {
     final dir = _installDir;
-    if (dir == null) return false;
-    final path = await ApoService.deviceSelectorPath(dir);
-    return path != null && await launchUrl(Uri.file(path));
+    return dir != null && await ApoService.openDeviceSelector(dir);
   }
 
   Future<void> openDownloadPage() =>

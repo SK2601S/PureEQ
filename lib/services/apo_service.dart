@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
+
 import '../models/eq_band.dart';
 
 /// One Windows playback device and whether Equalizer APO is attached to it.
@@ -134,6 +136,21 @@ class ApoService {
       if (await File(path).exists()) return path;
     }
     return null;
+  }
+
+  /// Starts the device selector as admin. It must run in Equalizer APO's
+  /// folder: it loads its Qt plugins from the relative path `qt`, and from
+  /// anywhere else fails with "no Qt platform plugin could be initialized".
+  static Future<bool> openDeviceSelector(String installDir) async {
+    final path = await deviceSelectorPath(installDir);
+    if (path == null) return false;
+    try {
+      return await const MethodChannel('skeq/app').invokeMethod<bool>(
+              'runAsAdmin', {'path': path, 'directory': installDir}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------------------

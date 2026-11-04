@@ -3,8 +3,11 @@
 #include <flutter/event_stream_handler_functions.h>
 #include <flutter/standard_method_codec.h>
 
+#include <shellapi.h>
+
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "flutter/generated_plugin_registrant.h"
 #include "media_control.h"
@@ -37,6 +40,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetUpSpectrumChannel();
   SetUpMediaChannel();
+  SetUpAppChannel();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -88,6 +92,61 @@ void FlutterWindow::SetUpMediaChannel() {
         // Talks to Windows' "now playing" media session (works with
         // browsers); falls back to media keys. Asynchronous.
         media_control::Send(name);
+        result->Success(flutter::EncodableValue(true));
+      });
+}
+
+namespace {
+std::wstring Utf8ToWide(const std::string& text) {
+  if (text.empty()) return std::wstring();
+  const int size = ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  std::wstring wide(size, L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wide.data(), size);
+  wide.resize(size - 1);
+  return wide;
+}
+}  // namespace
+
+void FlutterWindow::SetUpAppChannel() {
+  app_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "skeq/app",
+      &flutter::StandardMethodCodec::GetInstance());
+  app_channel_->SetMethodCallHandler(
+      [](const flutter::MethodCall<flutter::EncodableValue>& call,
+         std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "runAsAdmin") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+        std::wstring path, directory;
+        if (args) {
+          auto read = [args](const char* key) {
+            auto it = args->find(flutter::EncodableValue(key));
+            const std::string* value =
+                it == args->end() ? nullptr : std::get_if<std::string>(&it->second);
+            return value ? Utf8ToWide(*value) : std::wstring();
+          };
+          path = read("path");
+          directory = read("directory");
+        }
+        if (path.empty()) {
+          result->Error("args", "runAsAdmin needs a path");
+          return;
+        }
+        // On its own thread: ShellExecuteEx waits while the UAC prompt is
+        // open, which would freeze the window.
+        std::thread([path, directory] {
+          ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+          SHELLEXECUTEINFOW info = {sizeof(info)};
+          info.fMask = SEE_MASK_NOASYNC;
+          info.lpVerb = L"runas";
+          info.lpFile = path.c_str();
+          info.lpDirectory = directory.empty() ? nullptr : directory.c_str();
+          info.nShow = SW_SHOWNORMAL;
+          ::ShellExecuteExW(&info);
+          ::CoUninitialize();
+        }).detach();
         result->Success(flutter::EncodableValue(true));
       });
 }

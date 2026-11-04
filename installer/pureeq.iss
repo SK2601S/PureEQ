@@ -152,7 +152,8 @@ begin
              'In the next window, tick your headphones and speakers, then click OK.' + #13#10 +
              'After that, restart your PC so the sound engine can start.',
              mbInformation, MB_OK);
-    ShellExec('runas', Selector, '', '', SW_SHOW, ewWaitUntilTerminated, Code);
+    { Its folder as working directory: it loads its Qt plugins from "qt". }
+    ShellExec('runas', Selector, '', ExtractFileDir(Selector), SW_SHOW, ewWaitUntilTerminated, Code);
   end
   else
   begin
