@@ -10,7 +10,7 @@ enum AccentColor {
       Color(0xFF5CF0B2), Color(0xFF2FB8E3)),
   orange('Orange', Color(0xFFFF9F2E), Color(0xFFFF5A1F), Color(0xFFFFE0B8),
       Color(0xFFFFB85C), Color(0xFFFF6A3D)),
-  pink('Pink', Color(0xFFFF5FA8), Color(0xFFD6337A), Color(0xFFFFD0E6),
+  pink('Pink', Color(0xFFFF2D95), Color(0xFFD6337A), Color(0xFFFFD0E6),
       Color(0xFFFF85BD), Color(0xFFB266FF)),
   blue('Blue', Color(0xFF4D8DFF), Color(0xFF2A4DFF), Color(0xFFCCDDFF),
       Color(0xFF75A8FF), Color(0xFF8F6BFF));

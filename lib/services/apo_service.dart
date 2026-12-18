@@ -1,9 +1,8 @@
 import 'dart:io';
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 
 import '../models/eq_band.dart';
+import '../models/eq_filter.dart';
 
 /// One Windows playback device and whether Equalizer APO is attached to it.
 class AudioDevice {
@@ -121,12 +120,12 @@ class ApoService {
     }
   }
 
-  /// Writes the curve. [processing] false (EQ off / A/B "B") writes a flat
-  /// file, so bypass is heard immediately.
-  Future<void> writeCurve(String configDir, List<double> gains,
+  /// Writes the EQ filters ([EqState.filters]). [processing] false (EQ off /
+  /// A/B "B") writes a flat file, so bypass is heard immediately.
+  Future<void> writeFilters(String configDir, List<EqBand> filters,
           {required bool processing}) =>
       _writeAtomic(_join(configDir, fileName),
-          ApoConfig.render(gains, processing: processing));
+          ApoConfig.render(filters, processing: processing));
 
   /// The tool where devices are ticked (needs admin): `DeviceSelector.exe`
   /// in Equalizer APO 1.4+, `Configurator.exe` in older versions.
@@ -215,34 +214,28 @@ class ApoConfig {
   static const String _offNote =
       '# turned off by SK EQ (SK EQ → Sound → give control back)';
 
-  /// 1/3-octave centre frequencies, 20 Hz – 20 kHz. Sampling SK EQ's smooth
-  /// curve this finely makes Equalizer APO's interpolation match what the
-  /// app draws.
-  static const List<double> frequencies = [
-    20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500,
-    630, //
-    800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000,
-    12500, 16000, 20000,
-  ];
-
-  /// Contents of `sk-eq.txt` for the given band gains (dB, 10 bands).
-  static String render(List<double> gains, {required bool processing}) {
+  /// Contents of `sk-eq.txt`: one Equalizer APO filter per band / shelf,
+  /// with the same RBJ cookbook shapes SK EQ draws (for shelves, Fc is the
+  /// midpoint of the slope in both).
+  static String render(List<EqBand> filters, {required bool processing}) {
     final b = StringBuffer()
       ..writeln('# Written by SK EQ - changes made here are overwritten.')
       ..writeln('# Control the sound from the SK EQ app.');
-    if (!processing) {
+    if (!processing || filters.isEmpty) {
       b.writeln('Preamp: 0 dB');
       return b.toString();
     }
-    final points = [
-      for (final f in frequencies) (f, interpolateGain(gains, f))
-    ];
     // Headroom: lower the overall level by the largest boost so it can't clip.
-    final maxBoost = points.map((p) => p.$2).fold<double>(0, math.max);
-    b
-      ..writeln('Preamp: ${_fmt(-maxBoost)} dB')
-      ..writeln(
-          'GraphicEQ: ${points.map((p) => '${_fmtHz(p.$1)} ${_fmt(p.$2)}').join('; ')}');
+    b.writeln('Preamp: ${_fmt(-maxBoostDb(filters))} dB');
+    for (final f in filters) {
+      final type = switch (f.type) {
+        BandType.peaking => 'PK',
+        BandType.lowShelf => 'LS',
+        BandType.highShelf => 'HS',
+      };
+      b.writeln('Filter: ON $type Fc ${_fmtHz(f.frequency)} Hz '
+          'Gain ${_fmt(f.gain)} dB Q ${f.q.toStringAsFixed(2)}');
+    }
     return b.toString();
   }
 
@@ -329,5 +322,5 @@ class ApoConfig {
   }
 
   static String _fmtHz(double f) =>
-      f == f.roundToDouble() ? f.toInt().toString() : f.toString();
+      f == f.roundToDouble() ? f.toInt().toString() : f.toStringAsFixed(1);
 }

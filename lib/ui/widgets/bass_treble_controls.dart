@@ -8,7 +8,7 @@ import '../../theme/app_theme.dart';
 import 'panel.dart';
 
 /// Bass and Treble shelves. They layer on top of the 10-band curve (see
-/// EqState.effectiveGains), so you can tilt any preset without editing it.
+/// EqState.filters), so you can tilt any preset without editing it.
 class BassTrebleControls extends ConsumerWidget {
   const BassTrebleControls({super.key});
 

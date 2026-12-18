@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/eq_band.dart';
+import '../../models/eq_filter.dart';
 import '../../providers/eq_provider.dart';
 import '../../providers/media_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -230,7 +231,9 @@ class _SpectrumVisualizerState extends ConsumerState<SpectrumVisualizer> {
 
     _sim
       ..setTargets(
-        curve: eq.effectiveGains,
+        bands: eq.bands,
+        bass: eq.bass,
+        treble: eq.treble,
         processing: eq.isProcessing,
         instant: compareChanged,
       )
@@ -283,14 +286,20 @@ class SpectrumSimulation extends ChangeNotifier {
   final List<double> levels;
   final List<double> peaks;
 
-  /// The EQ curve as drawn: eases toward the target, follows drags exactly.
-  final List<double> curveGains = List.filled(kBandCount, 0.0);
+  /// The EQ as drawn: eases toward the target (frequency, gain and Q glide
+  /// between presets), follows drags exactly.
+  final List<EqBand> curveBands = defaultBands();
+  double curveBass = 0;
+  double curveTreble = 0;
 
-  /// The EQ actually applied to the simulated audio (0 dB when bypassed).
-  final List<double> appliedGains = List.filled(kBandCount, 0.0);
-
-  /// 1 while the EQ is processing, 0 when off / bypassed. Used to dim the curve.
+  /// 1 while the EQ is processing, 0 when off / bypassed. Dims the curve and
+  /// scales the EQ applied to the simulated audio.
   double activeMix = 1;
+
+  /// The EQ applied to the simulated audio, in dB per bar.
+  late final List<double> _appliedDb = List.filled(barCount, 0.0);
+  late final ResponseSampler _barSampler = ResponseSampler(frequencies);
+  bool _appliedDirty = true;
 
   /// Set by the curve overlay while the user drags a point.
   bool dragging = false;
@@ -301,7 +310,9 @@ class SpectrumSimulation extends ChangeNotifier {
 
   double outputLevel = 0.5;
 
-  List<double> _targetCurve = List.filled(kBandCount, 0.0);
+  List<EqBand> _targetBands = defaultBands();
+  double _targetBass = 0;
+  double _targetTreble = 0;
   bool _processing = true;
   bool _initialised = false;
   bool _curveDirty = true; // force a curve repaint on the next step
@@ -382,35 +393,39 @@ class SpectrumSimulation extends ChangeNotifier {
   /// Updates what the simulation eases toward. With [instant] (A/B switch)
   /// the processed signal jumps immediately instead of gliding.
   void setTargets({
-    required List<double> curve,
+    required List<EqBand> bands,
+    required double bass,
+    required double treble,
     required bool processing,
     bool instant = false,
   }) {
     for (var i = 0; i < kBandCount; i++) {
-      if (curve[i] != _targetCurve[i]) _curveMoving = true;
+      if (bands[i] != _targetBands[i]) _curveMoving = true;
     }
+    if (bass != _targetBass || treble != _targetTreble) _curveMoving = true;
     if (processing != _processing) _curveMoving = true;
-    _targetCurve = curve;
+    _targetBands = bands;
+    _targetBass = bass;
+    _targetTreble = treble;
     _processing = processing;
 
     // While dragging, the curve must sit under the cursor in this very frame.
-    if (dragging) {
-      for (var i = 0; i < kBandCount; i++) {
-        curveGains[i] = curve[i];
-        if (processing) appliedGains[i] = curve[i];
-      }
-      curveChanged.notifyListeners();
-    }
+    if (dragging || !_initialised) _snapCurve();
     if (instant || !_initialised) {
-      for (var i = 0; i < kBandCount; i++) {
-        appliedGains[i] = processing ? curve[i] : 0;
-        if (!_initialised) curveGains[i] = curve[i];
-      }
       activeMix = processing ? 1 : 0;
       _initialised = true;
       _curveDirty = true;
+      _appliedDirty = true;
       curveChanged.notifyListeners();
     }
+  }
+
+  void _snapCurve() {
+    curveBands.setAll(0, _targetBands);
+    curveBass = _targetBass;
+    curveTreble = _targetTreble;
+    _appliedDirty = true;
+    curveChanged.notifyListeners();
   }
 
   void step(double dt) {
@@ -420,20 +435,27 @@ class SpectrumSimulation extends ChangeNotifier {
     final ease = 1 - math.exp(-dt * 10);
     var curveMoved = _curveDirty;
     _curveDirty = false;
-    for (var i = 0; i < kBandCount; i++) {
-      final target = _targetCurve[i];
-      final next = dragging ? target : _settle(curveGains[i], target, ease);
-      if (next != curveGains[i]) curveMoved = true;
-      curveGains[i] = next;
-      final applied = _processing ? target : 0.0;
-      appliedGains[i] = dragging && _processing
-          ? applied
-          : _settle(appliedGains[i], applied, ease);
+    if (dragging) {
+      // Already snapped in setTargets.
+    } else {
+      for (var i = 0; i < kBandCount; i++) {
+        final next = _settleBand(curveBands[i], _targetBands[i], ease);
+        if (next != curveBands[i]) curveMoved = true;
+        curveBands[i] = next;
+      }
+      final bass = _settle(curveBass, _targetBass, ease);
+      final treble = _settle(curveTreble, _targetTreble, ease);
+      if (bass != curveBass || treble != curveTreble) curveMoved = true;
+      curveBass = bass;
+      curveTreble = treble;
     }
     final mix = _settle(activeMix, _processing ? 1.0 : 0.0, ease);
     if (mix != activeMix) curveMoved = true;
     activeMix = mix;
-    if (curveMoved) curveChanged.notifyListeners();
+    if (curveMoved) {
+      _appliedDirty = true;
+      curveChanged.notifyListeners();
+    }
     _curveMoving = curveMoved;
     _smoothedOutput += (outputLevel - _smoothedOutput) * ease;
 
@@ -465,6 +487,7 @@ class SpectrumSimulation extends ChangeNotifier {
     _liveAge += dt;
     final liveStale = _liveAge > _liveTimeout;
     _demoMix = _settle(_demoMix, demoPlaying ? 1.0 : 0.0, ease);
+    if (live == null && _demoMix > 0 && _appliedDirty) _updateAppliedDb();
     for (var j = 0; j < barCount; j++) {
       _targets[j] = live != null
           // Real audio: what you hear (already processed by the system EQ).
@@ -559,11 +582,45 @@ class SpectrumSimulation extends ChangeNotifier {
       db += 12 * math.exp(-ma * ma / 0.25) + 8 * math.exp(-mb * mb / 0.2);
 
       // Apply the EQ (as heard) and the master volume.
-      db += interpolateGain(appliedGains, f);
+      db += _appliedDb[j];
       db += volumeDb;
 
       return ((db + _dbRange) / _dbRange).clamp(0.0, 1.0);
     }
+  }
+
+  /// The EQ heard by the simulated audio: the drawn curve, faded by
+  /// [activeMix] when the EQ is off or bypassed.
+  void _updateAppliedDb() {
+    _appliedDirty = false;
+    final m = activeMix;
+    _barSampler.chainDb(
+      activeFilters(
+        [for (final b in curveBands) b.copyWith(gain: b.gain * m)],
+        curveBass * m,
+        curveTreble * m,
+      ),
+      _appliedDb,
+    );
+  }
+
+  /// Eases a band toward [to]: frequency and Q glide on a log scale (as they
+  /// are drawn), gain linearly. Shape and on/off switch at once.
+  static EqBand _settleBand(EqBand from, EqBand to, double ease) {
+    if (from == to) return to;
+    double logSettle(double a, double b) =>
+        math.exp(_settle(math.log(a), math.log(b), ease));
+    final next = to.copyWith(
+      frequency: logSettle(from.frequency, to.frequency),
+      gain: _settle(from.gain, to.gain, ease),
+      q: logSettle(from.q, to.q),
+    );
+    // Snap exactly (logSettle can land a rounding error away from `to`).
+    return (next.frequency / to.frequency - 1).abs() < 1e-4 &&
+            (next.q / to.q - 1).abs() < 1e-4 &&
+            next.gain == to.gain
+        ? to
+        : next;
   }
 
   /// Eases [from] toward [to], snapping once within 0.001 so the value

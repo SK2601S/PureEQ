@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/eq_band.dart';
+import '../models/eq_filter.dart';
 import '../models/preset.dart';
 import '../services/preset_service.dart';
 
@@ -21,40 +22,35 @@ final presetServiceProvider = Provider<PresetService>(
 /// The single source of truth for everything EQ-related.
 final eqProvider = NotifierProvider<EqNotifier, EqState>(EqNotifier.new);
 
-/// How much the Bass / Treble quick controls feed into each band (31 Hz → 16 kHz).
-/// They behave like gentle low/high shelves layered on top of the graphic EQ.
-const List<double> _bassWeights = [1, 1, 0.85, 0.6, 0.3, 0.1, 0, 0, 0, 0];
-const List<double> _trebleWeights = [0, 0, 0, 0, 0, 0.1, 0.3, 0.6, 0.85, 1];
-
 /// Immutable EQ state.
 @immutable
 class EqState {
   const EqState({
     required this.enabled,
-    required this.gains,
+    required this.bands,
     required this.bass,
     required this.treble,
     required this.presetName,
-    required this.customGains,
+    required this.customBands,
     required this.userPresets,
     this.compareBypass = false,
   });
 
   factory EqState.initial() => EqState(
         enabled: true,
-        gains: List.filled(kBandCount, 0.0),
+        bands: defaultBands(),
         bass: 0,
         treble: 0,
         presetName: kBuiltInPresets.first.name,
-        customGains: List.filled(kBandCount, 0.0),
+        customBands: defaultBands(),
         userPresets: const [],
       );
 
   /// Master EQ on/off switch (persisted).
   final bool enabled;
 
-  /// Graphic EQ gains in dB, one per band.
-  final List<double> gains;
+  /// The 10 parametric bands.
+  final List<EqBand> bands;
 
   /// Quick-control shelves in dB.
   final double bass;
@@ -63,8 +59,8 @@ class EqState {
   /// Currently selected preset (or [Preset.customName]).
   final String presetName;
 
-  /// Last hand-edited curve, restored when "Custom" is picked again.
-  final List<double> customGains;
+  /// Last hand-edited bands, restored when "Custom" is picked again.
+  final List<EqBand> customBands;
 
   final List<Preset> userPresets;
 
@@ -75,21 +71,11 @@ class EqState {
   /// Whether the EQ is actually shaping the sound right now.
   bool get isProcessing => enabled && !compareBypass;
 
-  List<EqBand> get bands => [
-        for (var i = 0; i < kBandCount; i++)
-          EqBand(frequency: kBandFrequencies[i], gain: gains[i]),
-      ];
+  /// Band gains in dB (the sliders).
+  List<double> get gains => [for (final b in bands) b.gain];
 
-  /// Contribution of the bass / treble shelves to band [i], in dB.
-  double shelfOffset(int i) =>
-      bass * _bassWeights[i] + treble * _trebleWeights[i];
-
-  /// The response actually applied: band gains plus bass/treble shelves.
-  /// This is what the EQ curve draws.
-  List<double> get effectiveGains => [
-        for (var i = 0; i < kBandCount; i++)
-          (gains[i] + shelfOffset(i)).clamp(kMinGain, kMaxGain),
-      ];
+  /// Every filter that shapes the sound: active bands plus the shelves.
+  List<EqBand> get filters => activeFilters(bands, bass, treble);
 
   List<Preset> get allPresets => [...kBuiltInPresets, ...userPresets];
 
@@ -100,36 +86,34 @@ class EqState {
     return null;
   }
 
-  bool get isFlat =>
-      bass.abs() < 0.05 &&
-      treble.abs() < 0.05 &&
-      gains.every((g) => g.abs() < 0.05);
+  /// No band or shelf changes the sound.
+  bool get isFlat => filters.isEmpty;
 
   /// True when the current settings differ from the selected preset, i.e.
   /// there is something worth saving. Drives the Save Preset highlight.
   bool get isDirty {
     if (presetName == Preset.customName) return !isFlat;
     final preset = findPreset(presetName);
-    return preset == null || !preset.matches(gains, bass, treble);
+    return preset == null || !preset.matches(bands, bass, treble);
   }
 
   EqState copyWith({
     bool? enabled,
-    List<double>? gains,
+    List<EqBand>? bands,
     double? bass,
     double? treble,
     String? presetName,
-    List<double>? customGains,
+    List<EqBand>? customBands,
     List<Preset>? userPresets,
     bool? compareBypass,
   }) {
     return EqState(
       enabled: enabled ?? this.enabled,
-      gains: gains ?? this.gains,
+      bands: bands ?? this.bands,
       bass: bass ?? this.bass,
       treble: treble ?? this.treble,
       presetName: presetName ?? this.presetName,
-      customGains: customGains ?? this.customGains,
+      customBands: customBands ?? this.customBands,
       userPresets: userPresets ?? this.userPresets,
       compareBypass: compareBypass ?? this.compareBypass,
     );
@@ -137,11 +121,13 @@ class EqState {
 
   Map<String, dynamic> toSettingsJson() => {
         'enabled': enabled,
-        'gains': gains,
+        'bands': [for (final b in bands) b.toJson()],
         'bass': bass,
         'treble': treble,
         'preset': presetName,
-        'customGains': customGains,
+        'customBands': [for (final b in customBands) b.toJson()],
+        // Read by SK EQ before 1.10 (in case of a downgrade).
+        'gains': gains,
       };
 }
 
@@ -177,22 +163,48 @@ class EqNotifier extends Notifier<EqState> {
   // Editing
   // ---------------------------------------------------------------------------
 
-  /// Sets one band's gain (slider). Switches the preset to "Custom".
-  void setBandGain(int index, double gain) {
-    final gains = [...state.gains];
-    gains[index] = _round(gain.clamp(kMinGain, kMaxGain));
-    _commit(state.copyWith(
-      gains: gains,
-      customGains: gains,
-      presetName: Preset.customName,
-    ));
+  /// Sets one band's gain (slider, double-click). Switches to "Custom".
+  void setBandGain(int index, double gain) => updateBand(index, gain: gain);
+
+  /// Changes any of a band's settings (curve editing). Values are clamped
+  /// and rounded; the preset switches to "Custom".
+  void updateBand(
+    int index, {
+    double? frequency,
+    double? gain,
+    double? q,
+    BandType? type,
+    bool? enabled,
+  }) {
+    final old = state.bands[index];
+    final band = old.copyWith(
+      frequency: frequency == null
+          ? null
+          : roundFrequency(frequency.clamp(kMinFrequency, kMaxFrequency)),
+      gain: gain == null ? null : _round(gain.clamp(kMinGain, kMaxGain)),
+      q: q == null ? null : _roundQ(q.clamp(kMinQ, kMaxQ)),
+      type: type,
+      enabled: enabled,
+    );
+    if (band.frequency == old.frequency &&
+        band.gain == old.gain &&
+        band.q == old.q &&
+        band.type == old.type &&
+        band.enabled == old.enabled) {
+      return;
+    }
+    _setBands([...state.bands]..[index] = band);
   }
 
-  /// Used when dragging the EQ curve: the curve shows the *effective* gain
-  /// (band + shelves), so subtract the shelf contribution to keep the
-  /// dragged point exactly under the cursor.
-  void setBandFromCurve(int index, double effectiveDb) =>
-      setBandGain(index, effectiveDb - state.shelfOffset(index));
+  /// Band [index] back to its default frequency, width, shape and 0 dB.
+  void resetBand(int index) =>
+      _setBands([...state.bands]..[index] = EqBand.initial(index));
+
+  void _setBands(List<EqBand> bands) => _commit(state.copyWith(
+        bands: bands,
+        customBands: bands,
+        presetName: Preset.customName,
+      ));
 
   void setBass(double db) =>
       _commit(state.copyWith(bass: _round(db.clamp(kMinGain, kMaxGain))));
@@ -208,14 +220,14 @@ class EqNotifier extends Notifier<EqState> {
   /// values on its own (band sliders and the EQ curve ease toward them).
   void selectPreset(String name) {
     if (name == Preset.customName) {
-      _commit(state.copyWith(presetName: name, gains: [...state.customGains]));
+      _commit(state.copyWith(presetName: name, bands: [...state.customBands]));
       return;
     }
     final preset = state.findPreset(name);
     if (preset == null) return;
     _commit(state.copyWith(
       presetName: preset.name,
-      gains: [...preset.gains],
+      bands: [...preset.bands],
       bass: preset.bass,
       treble: preset.treble,
     ));
@@ -228,7 +240,7 @@ class EqNotifier extends Notifier<EqState> {
 
     final preset = Preset(
       name: trimmed,
-      gains: [...state.gains],
+      bands: [...state.bands],
       bass: state.bass,
       treble: state.treble,
     );
@@ -250,7 +262,7 @@ class EqNotifier extends Notifier<EqState> {
     _commit(state.copyWith(
       userPresets: presets,
       presetName: wasActive ? Preset.customName : null,
-      customGains: wasActive ? [...state.gains] : null,
+      customBands: wasActive ? [...state.bands] : null,
     ));
     await _service.saveUserPresets(presets);
   }
@@ -258,7 +270,7 @@ class EqNotifier extends Notifier<EqState> {
   /// Back to a flat response. The on/off switch is left untouched.
   void reset() {
     _commit(state.copyWith(
-      gains: List.filled(kBandCount, 0.0),
+      bands: defaultBands(),
       bass: 0,
       treble: 0,
       presetName: kBuiltInPresets.first.name,
@@ -293,16 +305,6 @@ class EqNotifier extends Notifier<EqState> {
     final json = _service.loadSettings();
     if (json == null) return initial.copyWith(userPresets: userPresets);
 
-    List<double> readGains(Object? raw) {
-      final list = raw is List ? raw : const [];
-      return List<double>.generate(
-        kBandCount,
-        (i) => i < list.length && list[i] is num
-            ? (list[i] as num).toDouble().clamp(kMinGain, kMaxGain)
-            : 0.0,
-      );
-    }
-
     double readDb(Object? raw) =>
         raw is num ? raw.toDouble().clamp(kMinGain, kMaxGain) : 0.0;
 
@@ -312,17 +314,29 @@ class EqNotifier extends Notifier<EqState> {
         userPresets.any((p) => p.name == presetName);
     if (!known) presetName = Preset.customName;
 
+    // Settings from before 1.10 have only "gains" (slider values); they are
+    // converted to bands that sound the same (see fitBandGains).
     return EqState(
       enabled: json['enabled'] as bool? ?? true,
-      gains: readGains(json['gains']),
+      bands: readBands(json['bands'], json['gains']),
       bass: readDb(json['bass']),
       treble: readDb(json['treble']),
       presetName: presetName,
-      customGains: readGains(json['customGains']),
+      customBands: readBands(json['customBands'], json['customGains']),
       userPresets: userPresets,
     );
   }
 
   /// Rounds to 0.1 dB so values stay tidy in the UI and in storage.
   static double _round(double v) => (v * 10).roundToDouble() / 10;
+
+  static double _roundQ(double q) => (q * 100).roundToDouble() / 100;
+}
+
+/// About 3 significant digits (63.4 Hz, 250 Hz, 1.25 kHz) — finer than
+/// anyone hears, and tidy in storage and labels.
+double roundFrequency(double hz) {
+  final step = hz >= 1000 ? 10.0 : (hz >= 100 ? 1.0 : 0.1);
+  return ((hz / step).roundToDouble() * step)
+      .clamp(kMinFrequency, kMaxFrequency);
 }

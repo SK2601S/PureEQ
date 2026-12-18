@@ -245,16 +245,18 @@ class SoundNotifier extends Notifier<SoundState> {
         final rate = _macSampleRate;
         if (rate != null) {
           await _mac.setFilters(
-              EqFilterDesign.forSampleRate(rate)
-                  .design(eq.effectiveGains, processing: eq.isProcessing),
+              FilterChain.design(eq.bands,
+                  bass: eq.bass,
+                  treble: eq.treble,
+                  fs: rate,
+                  processing: eq.isProcessing),
               rate);
         }
         return;
       }
       // Re-assert control in case another app rewrote config.txt.
       await _apo.connect(dir!);
-      await _apo.writeCurve(dir, eq.effectiveGains,
-          processing: eq.isProcessing);
+      await _apo.writeFilters(dir, eq.filters, processing: eq.isProcessing);
     } catch (e) {
       debugPrint('SK EQ: could not update the sound: $e');
       state = SoundState(

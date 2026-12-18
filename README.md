@@ -77,9 +77,9 @@ The manifest address is set at build time with `--dart-define=PUREEQ_UPDATE_URL=
 | Area | Details |
 |---|---|
 | Spectrum | 128 thin glowing bars with peak-hold dots, a dB scale (±12) on the left, and Output / EQ curve toggles. |
-| EQ curve | Smooth curve with a control point per band. Drag a point or the line itself, scroll to nudge, double-click to reset a band. It shows what you hear: the bands plus the bass/treble shelves. |
-| 10-band EQ | 31 Hz – 16 kHz, ±12 dB in 0.5 dB steps, linked to the curve. Boosts are drawn in bright cyan, cuts in blue. |
-| Quick controls | Bass (low shelf, 31–250 Hz) and Treble (high shelf, 4–16 kHz) are layered on top of the bands. |
+| EQ curve | Parametric: every band is a real filter with its own frequency, gain and width (Q). Drag a point left/right for frequency and up/down for gain. Alt-drag (⌥ on Mac), or the side handles of the selected band, changes the width. Scroll changes the gain (Alt + scroll: width), double-click sets 0 dB, right-click picks bell / low shelf / high shelf, turns the band off or resets it. The line is the exact response of all filters, i.e. what you hear. |
+| 10-band EQ | 10 bands (start at 31 Hz – 16 kHz, movable from 20 Hz to 20 kHz), ±12 dB, linked to the curve. The label under each slider shows the band's current frequency. |
+| Quick controls | Bass (low shelf, midpoint 300 Hz) and Treble (high shelf, midpoint 3.3 kHz) are layered on top of the bands. |
 | A/B Compare | Switches instantly between A (with EQ) and B (bypassed). Shortcut: **B**. |
 | Presets | Custom, Flat, Bass Boost, Treble Boost, Vocal, Rock, Pop, Jazz, Classical and Electronic, plus your own (saved with bass/treble). Save Preset lights up when you have unsaved changes. |
 | Master volume | Reads and sets the real OS volume and mute, and follows changes made with the media keys. |
@@ -99,7 +99,7 @@ lib/
   main.dart                      window + prefs bootstrap
   app.dart                       MaterialApp
   theme/app_theme.dart           palette + Material 3 theme
-  models/eq_band.dart            band constants, log-axis + interpolation helpers
+  models/eq_band.dart            band model (frequency, gain, Q, shape, on/off), log axis
   models/preset.dart             Preset model + built-in presets
   providers/eq_provider.dart     EqState / EqNotifier (Riverpod)
   providers/volume_provider.dart VolumeState / VolumeNotifier
@@ -109,7 +109,7 @@ lib/
   ui/home_page.dart              layout, shortcuts, close-to-tray
   ui/widgets/
     spectrum_visualizer.dart     simulation + bars + peak dots
-    eq_curve.dart                draggable EQ curve overlay
+    eq_curve.dart                interactive parametric curve (drag, width handles, menu)
     band_slider.dart             vertical band slider + dB scale
     bass_treble_controls.dart    bass / treble shelves (bipolar sliders)
     preset_selector.dart         preset dropdown
@@ -129,7 +129,7 @@ lib/
 Flutter apps can't insert a filter into Windows' audio path, so SK EQ drives **Equalizer APO** instead. SK EQ writes its curve to `sk-eq.txt` in Equalizer APO's config folder and adds `Include: sk-eq.txt` to `config.txt`. Equalizer APO reloads the file instantly, so sliders, the curve, presets, Bass/Treble, EQ ON/OFF and A/B all act on every app's sound.
 
 - **Setup:** the SK EQ installer includes Equalizer APO 1.4.2 (GPL v2, unmodified; see `installer/redist/THIRD-PARTY-NOTICES.txt`). If Equalizer APO is missing, it installs it silently, opens the device window (tick your headphones and speakers), and asks to restart. Or install Equalizer APO yourself. When it asks which devices to use (its **Device Selector**, called *Configurator* in older versions), tick your playback device (for example *Headset (EarPods)*), click OK, and restart the PC. The **status pill** in SK EQ's title bar shows *Live* once it works. Click the pill to see which devices are covered and to choose more devices.
-- **Accuracy and headroom:** the curve is sent as 31 points at ⅓-octave steps (20 Hz – 20 kHz), so what you hear matches what you see. A negative preamp equal to the largest boost prevents clipping.
+- **Accuracy and headroom:** each band is written as an Equalizer APO filter line (`PK` bell, `LS`/`HS` shelf, each with its Q). These are the same RBJ cookbook filters SK EQ draws, so what you hear matches what you see. A negative preamp equal to the largest boost prevents clipping.
 - **Other front-ends (e.g. Peace):** if another app already controls Equalizer APO, SK EQ asks before taking over. Taking over comments out that app's `Include:` line; it doesn't delete it. **Give control back** restores it.
 - **Bypass:** EQ OFF and A/B "B" write a flat file, so you hear the original sound immediately.
 
@@ -141,7 +141,7 @@ macOS 14.2 (Sonoma) added *process taps*, so SK EQ needs no driver on a Mac. The
 2. A private **aggregate device** joins the tap with the current output device (speakers, headphones, AirPods). One audio callback reads the tapped sound, runs it through the EQ, and plays it.
 3. When the output device or its sample rate changes, the engine starts again on the new device. When SK EQ quits, macOS removes the tap and apps sound normal again.
 
-- **Filters:** `lib/models/eq_filter.dart` turns the drawn curve into 31 biquad filters (a low shelf, ⅓-octave peaking filters and a high shelf). Their gains are solved by least squares for the device's sample rate, so the response stays within 0.75 dB of the curve from 20 Hz to 20 kHz (`test/eq_filter_test.dart`). A negative preamp equal to the largest boost prevents clipping.
+- **Filters:** `lib/models/eq_filter.dart` turns the bands and the bass/treble shelves into biquad filters (RBJ cookbook) at the device's sample rate: always 12 sections, so the engine never resets mid-song. A negative preamp equal to the largest boost prevents clipping. Settings and presets from before 1.10 (10 slider values) are converted to band gains that sound the same (`fitBandGains`).
 - **Permission:** the first time, macOS asks to let SK EQ record system audio. If it is denied, the status pill shows *Permission needed*. Turn on SK EQ under **System Settings → Privacy & Security → Screen & System Audio Recording**.
 - **On/off:** click the status pill and choose **Turn off real sound** to let apps play directly again.
 - **Bypass:** EQ OFF and A/B "B" send no filters, so you hear the original sound.
