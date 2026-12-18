@@ -19,6 +19,16 @@ import '../../providers/window_provider.dart';
 import '../../theme/app_theme.dart';
 import 'eq_curve.dart';
 
+/// Live spectrum frames from the native side, shared by every visualizer.
+///
+/// A theme / accent change builds a new visualizer before the old one is
+/// disposed. With a stream each, the old one's cancel would unregister the
+/// channel's handler (and stop the native capture) right after the new one
+/// started listening, freezing the spectrum. A shared broadcast stream only
+/// cancels when the last listener leaves.
+final Stream<dynamic> liveSpectrumStream =
+    const EventChannel('skeq/spectrum').receiveBroadcastStream();
+
 /// Real-time spectrum analyzer (thin glowing bars with peak-hold dots) with
 /// the interactive EQ curve layered on top.
 ///
@@ -83,7 +93,8 @@ class _SpectrumVisualizerState extends ConsumerState<SpectrumVisualizer> {
   /// windows/runner/audio_capture.cpp; macOS 14.2+ while real sound is on:
   /// macos/Runner/SystemAudioEQ.swift). Cancelled while paused, which also
   /// stops the native analysis.
-  static const _liveChannel = EventChannel('skeq/spectrum');
+  ///
+  /// Shared by every visualizer, see [liveSpectrumStream].
   StreamSubscription<dynamic>? _liveSub;
 
   /// "Playing" (for the play/pause button) as soon as there is sound;
@@ -106,7 +117,7 @@ class _SpectrumVisualizerState extends ConsumerState<SpectrumVisualizer> {
       _liveSub = null;
       _sim.clearLive();
     } else {
-      _liveSub ??= _liveChannel.receiveBroadcastStream().listen(
+      _liveSub ??= liveSpectrumStream.listen(
         (frame) {
           if (frame is Float32List) {
             // One value = no live spectrum (macOS without real sound), only
@@ -821,6 +832,10 @@ class _SpectrumPainter extends CustomPainter {
       ..color = AppColors.accentSoft;
   }
 
+  /// Peak dots this low are hidden: in silence they would only draw a row
+  /// of dots along the floor (or the centre line in Mirror).
+  static const double _silentPeak = 0.02;
+
   void _paintPeaks(Canvas canvas, List<Offset> points, double r) {
     if (!showPeaks || points.isEmpty) return;
     canvas
@@ -847,7 +862,9 @@ class _SpectrumPainter extends CustomPainter {
       final top = floor - math.max(_level[c] * maxH, 2.0);
       _addMain(cx - barW / 2, top, cx + barW / 2, floor);
       _addHalo(cx - haloW / 2, top - 2, cx + haloW / 2, floor);
-      peaks.add(Offset(cx, floor - _peak[c] * maxH - dotR - 3));
+      if (_peak[c] > _silentPeak) {
+        peaks.add(Offset(cx, floor - _peak[c] * maxH - dotR - 3));
+      }
     }
     _draw(canvas, _halo, _haloCount, _haloPaint);
     _draw(canvas, _main, _mainCount, _barPaint);
@@ -869,10 +886,12 @@ class _SpectrumPainter extends CustomPainter {
       final h = math.max(_level[c] * maxH, 1.0);
       _addMain(cx - barW / 2, mid - h, cx + barW / 2, mid + h);
       _addHalo(cx - haloW / 2, mid - h - 2, cx + haloW / 2, mid + h + 2);
-      final p = _peak[c] * maxH + dotR + 3;
-      peaks
-        ..add(Offset(cx, mid - p))
-        ..add(Offset(cx, mid + p));
+      if (_peak[c] > _silentPeak) {
+        final p = _peak[c] * maxH + dotR + 3;
+        peaks
+          ..add(Offset(cx, mid - p))
+          ..add(Offset(cx, mid + p));
+      }
     }
     _draw(canvas, _halo, _haloCount, _haloPaint);
     _draw(canvas, _main, _mainCount, _barPaint);
@@ -967,7 +986,8 @@ class _SpectrumPainter extends CustomPainter {
           canvas,
           [
             for (var c = 0; c < columns; c++)
-              Offset((c + 0.5) * colW, floor - _peak[c] * maxH - 4),
+              if (_peak[c] > _silentPeak)
+                Offset((c + 0.5) * colW, floor - _peak[c] * maxH - 4),
           ],
           columns >= 128 ? 1.4 : 2.2);
     }
