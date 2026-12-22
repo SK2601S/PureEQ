@@ -103,6 +103,7 @@ class _SettingsDialog extends ConsumerWidget {
                     selected: s.spectrumStyle,
                     label: (v) => v.label,
                     icon: (v) => switch (v) {
+                      SpectrumStyle.soft => Icons.equalizer_rounded,
                       SpectrumStyle.bars => Icons.bar_chart_rounded,
                       SpectrumStyle.wave => Icons.show_chart_rounded,
                       SpectrumStyle.mirror => Icons.graphic_eq_rounded,

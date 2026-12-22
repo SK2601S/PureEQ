@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/eq_band.dart';
 import '../../providers/eq_provider.dart';
 import '../../theme/app_theme.dart';
+import 'band_sheet.dart';
 import 'band_slider.dart';
 import 'eq_curve.dart';
 import 'panel.dart';
@@ -11,7 +12,8 @@ import 'spectrum_visualizer.dart';
 
 /// Width of the left gutter holding the dB scales. The spectrum and the band
 /// row both start after it, so each slider sits exactly under its band.
-const double _gutter = 40;
+/// Phones get a narrower gutter and padding so each band is a bit wider.
+double _gutterFor(bool compact) => compact ? 30 : 40;
 
 /// The main card: spectrum + EQ curve on top, 10 band sliders underneath.
 class EqPanel extends ConsumerStatefulWidget {
@@ -25,20 +27,27 @@ class _EqPanelState extends ConsumerState<EqPanel> {
   bool _showOutput = true;
   bool _showCurve = true;
 
+  /// Band being touched / dragged; the others dim so it stands out.
+  int? _activeBand;
+
   @override
   Widget build(BuildContext context) {
     final eq = ref.watch(eqProvider);
     final notifier = ref.read(eqProvider.notifier);
     final bands = eq.bands;
+    final compact = MediaQuery.sizeOf(context).width < 640;
+    final gutter = _gutterFor(compact);
 
     return Panel(
-      padding: const EdgeInsets.fromLTRB(16, 14, 20, 12),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(8, 12, 12, 10)
+          : const EdgeInsets.fromLTRB(16, 14, 20, 12),
       child: Column(
         children: [
           // --- Header: title, status badge, layer toggles. ---
           Row(
             children: [
-              const SizedBox(width: _gutter + 8),
+              SizedBox(width: compact ? 4 : gutter + 8),
               const SectionLabel('Spectrum'),
               const SizedBox(width: 10),
               _StatusBadge(enabled: eq.enabled, bypassed: eq.compareBypass),
@@ -67,7 +76,7 @@ class _EqPanelState extends ConsumerState<EqPanel> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
-                  width: _gutter,
+                  width: gutter,
                   child: CustomPaint(
                     painter: DbScalePainter(
                         (db, size) => CurveGeometry(size).yForDb(db)),
@@ -102,14 +111,23 @@ class _EqPanelState extends ConsumerState<EqPanel> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(width: _gutter, child: BandScale()),
+                SizedBox(width: gutter, child: const BandScale()),
                 const SizedBox(width: 8),
                 for (var i = 0; i < kBandCount; i++)
                   Expanded(
                     child: BandSlider(
                       label: bands[i].label,
                       value: bands[i].gain,
-                      enabled: eq.enabled,
+                      enabled: eq.enabled && bands[i].enabled,
+                      dimmed: _activeBand != null && _activeBand != i,
+                      onActiveChanged: (on) => setState(() {
+                        if (on) {
+                          _activeBand = i;
+                        } else if (_activeBand == i) {
+                          _activeBand = null;
+                        }
+                      }),
+                      onLongPress: () => showBandSheet(context, i),
                       onChanged: (v) => notifier.setBandGain(i, v),
                     ),
                   ),

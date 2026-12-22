@@ -11,6 +11,7 @@ import '../../models/eq_band.dart';
 import '../../models/eq_filter.dart';
 import '../../providers/eq_provider.dart';
 import '../../theme/app_theme.dart';
+import 'band_sheet.dart';
 import 'spectrum_visualizer.dart';
 
 /// Maps frequency and dB to pixels inside the spectrum area: a log
@@ -396,9 +397,15 @@ class _EqCurveOverlayState extends ConsumerState<EqCurveOverlay>
                 final hit = at == null ? null : _hitTest(at);
                 if (hit != null) _eq.setBandGain(hit.band, 0);
               },
-              // Touch: long-press is the right-click.
-              onLongPressStart: (d) =>
-                  _showMenu(d.localPosition, d.globalPosition),
+              // Touch: long-press a point opens the band details sheet.
+              onLongPressStart: (d) {
+                final hit = _hitTest(d.localPosition);
+                if (hit == null) return;
+                if (_drag != null) _endDrag();
+                setState(() => _selected = hit.band);
+                _animateEmphasis();
+                showBandSheet(context, hit.band);
+              },
               onSecondaryTapUp: (d) =>
                   _showMenu(d.localPosition, d.globalPosition),
               child: RepaintBoundary(
@@ -702,7 +709,7 @@ class _CurvePainter extends CustomPainter {
             ? '${band.type.label} · Q ${formatQ(band.q)}'
             : 'Q ${formatQ(band.q)} · ${qToOctaves(band.q).toStringAsFixed(2)} oct')
         : _EqCurveOverlayState._touch
-            ? 'side handles: width · long-press: more'
+            ? 'side handles: width · long-press: details'
             : '$alt-drag: width · right-click: more';
 
     final tp = TextPainter(

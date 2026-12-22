@@ -676,9 +676,15 @@ class _SpectrumPainter extends CustomPainter {
     if (size.isEmpty) return;
     _paintGrid(canvas, size);
     if (!showOutput) return;
-    _group();
     _preparePaints(size);
+    if (style == SpectrumStyle.soft) {
+      _paintSoft(canvas, size);
+      return;
+    }
+    _group(columns);
     switch (style) {
+      case SpectrumStyle.soft:
+        break; // drawn above
       case SpectrumStyle.bars:
         _paintBars(canvas, size);
       case SpectrumStyle.mirror:
@@ -714,7 +720,7 @@ class _SpectrumPainter extends CustomPainter {
   late final List<double> _level = List.filled(columns, 0.0);
   late final List<double> _peak = List.filled(columns, 0.0);
 
-  void _group() {
+  void _group(int columns) {
     final g = math.max(1, sim.barCount ~/ columns);
     for (var c = 0; c < columns; c++) {
       var lv = 0.0, pk = 0.0;
@@ -790,6 +796,10 @@ class _SpectrumPainter extends CustomPainter {
   late Paint _haloPaint;
   late Paint _peakHaloPaint;
   late Paint _peakPaint;
+  late Paint _softBar;
+  late Paint _softGlow;
+  late Paint _softGlowWide;
+  late Paint _softCap;
 
   void _preparePaints(Size size) {
     if (_paintSize == size) return;
@@ -833,6 +843,33 @@ class _SpectrumPainter extends CustomPainter {
     _peakPaint = Paint()
       ..strokeCap = StrokeCap.round
       ..color = AppColors.accentSoft;
+
+    // Soft style: round caps on every bar; glow layers share the gradient
+    // direction so the glow brightens toward the tips like the bars.
+    Paint stroke(List<Color> colors, List<double> stops) => Paint()
+      ..strokeCap = StrokeCap.round
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: colors,
+        stops: stops,
+      ).createShader(rect);
+    _softBar = stroke([
+      AppColors.accentDeep.withValues(alpha: 0.45),
+      AppColors.accent.withValues(alpha: 0.9),
+      AppColors.accentSoft,
+    ], const [0, 0.55, 1]);
+    _softGlow = stroke([
+      AppColors.accent.withValues(alpha: 0.03),
+      AppColors.accent.withValues(alpha: 0.16),
+    ], const [0, 1]);
+    _softGlowWide = stroke([
+      AppColors.accent.withValues(alpha: 0.0),
+      AppColors.accent.withValues(alpha: 0.07),
+    ], const [0, 1]);
+    _softCap = Paint()
+      ..strokeCap = StrokeCap.round
+      ..color = AppColors.accentSoft.withValues(alpha: 0.8);
   }
 
   /// Peak dots this low are hidden: in silence they would only draw a row
@@ -846,6 +883,75 @@ class _SpectrumPainter extends CustomPainter {
           _peakHaloPaint..strokeWidth = (r + 2.5) * 2)
       ..drawPoints(
           ui.PointMode.points, points, _peakPaint..strokeWidth = r * 2);
+  }
+
+  // --- Soft: rounded, glowing bars ------------------------------------------
+
+  Float32List _lines = Float32List(0);
+  Float32List _caps = Float32List(0);
+
+  /// Rounded bars need room to look round: halve the columns until each is
+  /// at least ~7 px wide (a phone gets 32-64 instead of 128 hairlines).
+  int _softColumns(double width) {
+    var cols = columns;
+    while (cols > 16 && width / cols < 7) {
+      cols ~/= 2;
+    }
+    return cols;
+  }
+
+  /// Soft rounded bars with a fixed-size glow and soft peak-hold caps.
+  ///
+  /// Every bar is one segment of a single round-capped stroke batch
+  /// (drawRawPoints), so a frame is 3-4 draw calls however many bars there
+  /// are, with no paths to tessellate. The glow is the same batch drawn
+  /// wider and translucent; it never changes size, only the bars move.
+  void _paintSoft(Canvas canvas, Size size) {
+    final cols = _softColumns(size.width);
+    _group(cols);
+    final colW = size.width / cols;
+    final barW = (colW * 0.62).clamp(2.0, 9.0);
+    final r = barW / 2;
+    final maxH = size.height - 10;
+    final floor = size.height - 2;
+    if (_lines.length < cols * 4) _lines = Float32List(cols * 4);
+    if (_caps.length < cols * 4) _caps = Float32List(cols * 4);
+    var n = 0, k = 0;
+    for (var c = 0; c < cols; c++) {
+      final cx = (c + 0.5) * colW;
+      final h = _level[c] * maxH;
+      // Silent columns draw nothing (no row of dots along the floor).
+      if (h > 0.8) {
+        _lines
+          ..[n++] = cx
+          ..[n++] = floor - r
+          ..[n++] = cx
+          ..[n++] = floor - r - math.max(h - barW, 0.01);
+      }
+      if (showPeaks && _peak[c] > _silentPeak) {
+        final y = floor - _peak[c] * maxH - 4;
+        if (_peak[c] * maxH > h + 5) {
+          _caps
+            ..[k++] = cx - r + 1.2
+            ..[k++] = y
+            ..[k++] = cx + r - 1.2
+            ..[k++] = y;
+        }
+      }
+    }
+    if (n > 0) {
+      final pts = Float32List.sublistView(_lines, 0, n);
+      canvas
+        ..drawRawPoints(ui.PointMode.lines, pts,
+            _softGlowWide..strokeWidth = barW + 10)
+        ..drawRawPoints(
+            ui.PointMode.lines, pts, _softGlow..strokeWidth = barW + 4)
+        ..drawRawPoints(ui.PointMode.lines, pts, _softBar..strokeWidth = barW);
+    }
+    if (k > 0) {
+      canvas.drawRawPoints(ui.PointMode.lines,
+          Float32List.sublistView(_caps, 0, k), _softCap..strokeWidth = 2.6);
+    }
   }
 
   // --- Styles ----------------------------------------------------------------

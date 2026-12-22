@@ -23,6 +23,7 @@ enum SpectrumQuality {
 
 /// How the spectrum is drawn.
 enum SpectrumStyle {
+  soft('Soft'),
   bars('Bars'),
   wave('Wave'),
   mirror('Mirror'),
@@ -64,7 +65,7 @@ class AppSettings {
     this.theme = ThemeChoice.dark,
     this.accent = AccentColor.cyan,
     this.spectrumQuality = SpectrumQuality.balanced,
-    this.spectrumStyle = SpectrumStyle.bars,
+    this.spectrumStyle = SpectrumStyle.soft,
     this.barDensity = BarDensity.fine,
     this.showPeaks = true,
     this.motion = SpectrumMotion.balanced,
@@ -159,7 +160,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       accent: pick(AccentColor.values, _kAccent, AccentColor.cyan),
       spectrumQuality:
           pick(SpectrumQuality.values, _kQuality, SpectrumQuality.balanced),
-      spectrumStyle: pick(SpectrumStyle.values, _kStyle, SpectrumStyle.bars),
+      spectrumStyle: pick(SpectrumStyle.values, _kStyle, SpectrumStyle.soft),
       barDensity: pick(BarDensity.values, _kDensity, BarDensity.fine),
       showPeaks: p.getBool(_kPeaks) ?? true,
       motion: pick(SpectrumMotion.values, _kMotion, SpectrumMotion.balanced),
