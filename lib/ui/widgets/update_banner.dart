@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,6 +79,15 @@ class UpdateBanner extends ConsumerWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             const SizedBox(width: 8),
+          ],
+        ),
+      UpdateStatus.openedInstaller when Platform.isAndroid => (
+          Icons.download_rounded,
+          AppColors.accent,
+          'Downloading in your browser',
+          'When it finishes, tap the file and choose Install.',
+          [
+            FilledButton(onPressed: notifier.dismiss, child: const Text('OK')),
           ],
         ),
       UpdateStatus.openedInstaller => (

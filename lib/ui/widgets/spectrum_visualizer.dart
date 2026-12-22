@@ -63,7 +63,8 @@ class _SpectrumVisualizerState extends ConsumerState<SpectrumVisualizer> {
   /// Windows and macOS report what is really playing, so the demo
   /// animation never runs there while nothing plays.
   final SpectrumSimulation _sim = SpectrumSimulation(barCount: 128)
-    ..demoPlaying = !(Platform.isWindows || Platform.isMacOS);
+    ..demoPlaying =
+        !(Platform.isWindows || Platform.isMacOS || Platform.isAndroid);
   late final AppLifecycleListener _lifecycle;
   bool? _lastCompare;
 
@@ -111,7 +112,9 @@ class _SpectrumVisualizerState extends ConsumerState<SpectrumVisualizer> {
   }
 
   void _syncLiveInput() {
-    if (!Platform.isWindows && !Platform.isMacOS) return;
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isAndroid) {
+      return;
+    }
     if (_paused) {
       _liveSub?.cancel();
       _liveSub = null;

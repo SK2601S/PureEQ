@@ -123,12 +123,14 @@ class UpdateService {
   /// False when no update URL is configured (see config.dart).
   bool get isConfigured => _manifestUrl != null;
 
-  /// "windows" / "macos" — the manifest key for this machine.
+  /// "windows" / "macos" / "android" — the manifest key for this device.
   static String? get platformKey => Platform.isWindows
       ? 'windows'
       : Platform.isMacOS
           ? 'macos'
-          : null;
+          : Platform.isAndroid
+              ? 'android'
+              : null;
 
   /// Only HTTPS is accepted, except plain HTTP to this machine (for testing
   /// against a local server).

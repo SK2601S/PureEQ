@@ -17,37 +17,44 @@ class BassTrebleControls extends ConsumerWidget {
     final eq = ref.watch(eqProvider);
     final notifier = ref.read(eqProvider.notifier);
 
+    final bass = _ShelfControl(
+      icon: Icons.speaker_rounded,
+      label: 'Bass',
+      caption: 'Low shelf · below 300 Hz',
+      value: eq.bass,
+      enabled: eq.enabled,
+      onChanged: notifier.setBass,
+    );
+    final treble = _ShelfControl(
+      icon: Icons.music_note_rounded,
+      label: 'Treble',
+      caption: 'High shelf · above 3.3 kHz',
+      value: eq.treble,
+      enabled: eq.enabled,
+      onChanged: notifier.setTreble,
+    );
+
     return Panel(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: _ShelfControl(
-              icon: Icons.speaker_rounded,
-              label: 'Bass',
-              caption: 'Low shelf · 31–250 Hz',
-              value: eq.bass,
-              enabled: eq.enabled,
-              onChanged: notifier.setBass,
-            ),
-          ),
-          Container(
-            width: 1,
-            height: 40,
-            margin: const EdgeInsets.symmetric(horizontal: 24),
-            color: AppColors.border,
-          ),
-          Expanded(
-            child: _ShelfControl(
-              icon: Icons.music_note_rounded,
-              label: 'Treble',
-              caption: 'High shelf · 4–16 kHz',
-              value: eq.treble,
-              enabled: eq.enabled,
-              onChanged: notifier.setTreble,
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        // Side by side on a wide window, stacked on a phone.
+        builder: (context, c) => c.maxWidth < 640
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [bass, const SizedBox(height: 12), treble],
+              )
+            : Row(
+                children: [
+                  Expanded(child: bass),
+                  Container(
+                    width: 1,
+                    height: 40,
+                    margin: const EdgeInsets.symmetric(horizontal: 24),
+                    color: AppColors.border,
+                  ),
+                  Expanded(child: treble),
+                ],
+              ),
       ),
     );
   }
@@ -73,6 +80,7 @@ class _ShelfControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = AppColors.forGain(value, enabled: enabled);
+    final compact = MediaQuery.sizeOf(context).width < 640;
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 250),
       opacity: enabled ? 1 : 0.5,
@@ -89,7 +97,7 @@ class _ShelfControl extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           SizedBox(
-            width: 132,
+            width: compact ? 92 : 132,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -98,7 +106,9 @@ class _ShelfControl extends StatelessWidget {
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 2),
-                Text(caption,
+                Text(compact ? caption.split(" · ").last : caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
               ],
             ),
@@ -113,7 +123,7 @@ class _ShelfControl extends StatelessWidget {
             child: GestureDetector(
               onDoubleTap: () => onChanged(0),
               child: SizedBox(
-                width: 68,
+                width: compact ? 58 : 68,
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 200),
                   textAlign: TextAlign.right,

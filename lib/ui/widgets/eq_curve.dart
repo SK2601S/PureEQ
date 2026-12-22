@@ -149,6 +149,12 @@ class _EqCurveOverlayState extends ConsumerState<EqCurveOverlay>
 
   static bool get _altPressed => HardwareKeyboard.instance.isAltPressed;
 
+  /// How close a pointer must be to grab a point / handle: a fingertip
+  /// needs more room than a mouse.
+  static final bool _touch = Platform.isAndroid || Platform.isIOS;
+  static final double _pointReach = _touch ? 26 : 16;
+  static final double _handleReach = _touch ? 20 : 10;
+
   /// Edge handles of a bell: the band's bandwidth on either side of it.
   static (double, double) _edges(EqBand b) {
     final half = qToOctaves(b.q) / 2;
@@ -174,13 +180,13 @@ class _EqCurveOverlayState extends ConsumerState<EqCurveOverlay>
       final (lo, hi) = _edges(b);
       for (final (f, part) in [(lo, _Part.leftEdge), (hi, _Part.rightEdge)]) {
         final c = Offset(geo.xForFrequency(f), y);
-        if ((p - c).distance <= 10) return (band: sel, part: part);
+        if ((p - c).distance <= _handleReach) return (band: sel, part: part);
       }
     }
 
     // Nearest point within reach.
     int? best;
-    var bestDist = 16.0;
+    var bestDist = _pointReach;
     for (var i = 0; i < kBandCount; i++) {
       final d = (p - geo.pointFor(bands[i])).distance;
       // Prefer the selected band when points overlap.
@@ -390,6 +396,9 @@ class _EqCurveOverlayState extends ConsumerState<EqCurveOverlay>
                 final hit = at == null ? null : _hitTest(at);
                 if (hit != null) _eq.setBandGain(hit.band, 0);
               },
+              // Touch: long-press is the right-click.
+              onLongPressStart: (d) =>
+                  _showMenu(d.localPosition, d.globalPosition),
               onSecondaryTapUp: (d) =>
                   _showMenu(d.localPosition, d.globalPosition),
               child: RepaintBoundary(
@@ -524,7 +533,8 @@ class _CurvePainter extends CustomPainter {
     // Soft glow as wide translucent strokes (no blur filter: the scene is
     // recomposited every spectrum frame, so blurs here would cost GPU time
     // even while the curve is still), then the thin line on top.
-    for (final (width, alpha) in [(9.0, 0.07), (4.5, 0.16)]) {
+    // Static and subtle: it never changes while dragging.
+    for (final (width, alpha) in [(8.0, 0.05), (4.0, 0.12)]) {
       canvas.drawPath(
         curve,
         Paint()
@@ -620,15 +630,22 @@ class _CurvePainter extends CustomPainter {
     }
   }
 
+  /// Point radius at rest; hover scales it 1.12×, dragging 1.15×.
+  static const double _pointRadius = 6.5;
+
+  /// The glow layer has one fixed size (sized for the dragged point): only
+  /// its opacity animates, never its size or softness.
+  static const double _glowRadius = _pointRadius * 1.15 + 13;
+
   void _paintPoint(
       Canvas canvas, Offset c, EqBand b, double e, Color accent, double mix) {
-    // 0 → idle, 1 → hover, 2 → dragging.
+    // e: 0 idle, 0.4 selected, 1 hover, 2 dragging (eased over ~150 ms).
     final hoverT = e.clamp(0.0, 1.0);
     final dragT = (e - 1).clamp(0.0, 1.0);
-    final radius = 6.0 + 1.5 * hoverT + 1.5 * dragT;
+    final radius = _pointRadius * (1 + 0.12 * hoverT + 0.03 * dragT);
 
     if (!b.enabled) {
-      // Switched off: a hollow grey ring.
+      // Switched off: a hollow grey ring, never a glow.
       canvas
         ..drawCircle(c, radius, Paint()..color = AppColors.inset)
         ..drawCircle(
@@ -642,17 +659,28 @@ class _CurvePainter extends CustomPainter {
       return;
     }
 
-    // Soft outer glow (radial gradient: cheap, no blur filter).
-    final glow = radius + 8 + 6 * e;
-    canvas.drawCircle(
-      c,
-      glow,
-      Paint()
-        ..shader = RadialGradient(colors: [
-          accent.withValues(alpha: (0.28 + 0.2 * e) * mix),
-          accent.withValues(alpha: 0),
-        ]).createShader(Rect.fromCircle(center: c, radius: glow)),
-    );
+    // Glow layer, only for the selected / hovered / dragged point: idle
+    // points draw nothing extra. A radial gradient instead of a blur filter
+    // (no offscreen pass), faded in and out through the paint's alpha.
+    final glow = (0.55 * hoverT + 0.45 * dragT) * mix;
+    if (glow > 0.01) {
+      canvas.drawCircle(
+        c,
+        _glowRadius,
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, glow.clamp(0.0, 1.0))
+          ..shader = RadialGradient(
+            colors: [
+              accent.withValues(alpha: 0.55),
+              accent.withValues(alpha: 0.18),
+              accent.withValues(alpha: 0),
+            ],
+            stops: const [0.3, 0.6, 1],
+          ).createShader(Rect.fromCircle(center: c, radius: _glowRadius)),
+      );
+    }
+
+    // The handle: pink fill, white ring (fixed width, so nothing shifts).
     canvas
       ..drawCircle(c, radius, Paint()..color = accent)
       ..drawCircle(
@@ -660,8 +688,8 @@ class _CurvePainter extends CustomPainter {
         radius,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6 + 0.4 * dragT
-          ..color = Colors.white.withValues(alpha: 0.75 + 0.25 * hoverT),
+          ..strokeWidth = 1.6
+          ..color = Colors.white.withValues(alpha: 0.9),
       );
   }
 
@@ -673,7 +701,9 @@ class _CurvePainter extends CustomPainter {
         ? (dragMode == _DragMode.move
             ? '${band.type.label} · Q ${formatQ(band.q)}'
             : 'Q ${formatQ(band.q)} · ${qToOctaves(band.q).toStringAsFixed(2)} oct')
-        : '$alt-drag: width · right-click: more';
+        : _EqCurveOverlayState._touch
+            ? 'side handles: width · long-press: more'
+            : '$alt-drag: width · right-click: more';
 
     final tp = TextPainter(
       text: TextSpan(children: [

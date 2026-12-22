@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: five equalizer bars (white on transparent). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3,10h2.4v4H3z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7.4,6h2.4v12H7.4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M11.8,3h2.4v18h-2.4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M16.2,7h2.4v10h-2.4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M20.6,10H23v4h-2.4z" />
+</vector>

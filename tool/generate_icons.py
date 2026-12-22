@@ -106,6 +106,15 @@ def render_tray(px: int, color) -> Image.Image:
     return img.resize((px, px), Image.LANCZOS)
 
 
+def android_icons():
+    # Android launcher icons (legacy square icons, one per screen density).
+    icon = render(inset=0.06)
+    for folder, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96),
+                       ("xxhdpi", 144), ("xxxhdpi", 192)):
+        icon.resize((px, px), Image.LANCZOS).save(
+            ROOT / f"android/app/src/main/res/mipmap-{folder}/ic_launcher.png")
+
+
 def main():
     # macOS: Apple's template leaves ~10% transparent margin around the shape.
     mac = render(inset=0.10)
@@ -120,6 +129,8 @@ def main():
         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
     win.save(ROOT / "installer/app_icon_preview.png")
+
+    android_icons()
 
     # Tray icons: cyan on Windows; black template on macOS (tinted by the OS).
     tray_dir = ROOT / "assets/tray"

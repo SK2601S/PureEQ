@@ -49,7 +49,7 @@ class TopBar extends StatelessWidget {
             const Spacer(),
             const SoundStatusChip(),
             const SizedBox(width: 10),
-            const _EqToggle(),
+            const EqToggle(),
             const SizedBox(width: 12),
             const PresetSelector(),
             const SizedBox(width: 6),
@@ -78,8 +78,8 @@ class TopBar extends StatelessWidget {
 }
 
 /// "EQ  ON/OFF" pill with a cyan switch.
-class _EqToggle extends ConsumerWidget {
-  const _EqToggle();
+class EqToggle extends ConsumerWidget {
+  const EqToggle({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

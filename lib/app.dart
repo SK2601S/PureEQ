@@ -1,9 +1,12 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'providers/settings_provider.dart';
 import 'theme/app_theme.dart';
 import 'ui/home_page.dart';
+import 'ui/mobile_home_page.dart';
 
 /// Root widget. Applies the theme (dark / light / follow the system) and the
 /// accent color chosen in Settings.
@@ -51,7 +54,7 @@ class _SkEqAppState extends ConsumerState<SkEqApp> with WidgetsBindingObserver {
       darkTheme: theme,
       themeMode:
           brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
-      home: const HomePage(),
+      home: Platform.isAndroid ? const MobileHomePage() : const HomePage(),
     );
   }
 }

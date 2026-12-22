@@ -82,28 +82,34 @@ class _BandSliderState extends State<BandSlider> {
         curve: Curves.easeOutCubic,
         builder: (context, v, _) {
           final color = AppColors.forGain(v, enabled: widget.enabled);
+          // Phones: ~30 px per band, so no units and slightly smaller text.
+          final compact = MediaQuery.sizeOf(context).width < 640;
           return Column(
             children: [
               SizedBox(
                 height: BandSliderLayout.headerHeight,
-                child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(
-                      text: widget.label,
-                      style: TextStyle(
-                        color: active
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(
+                        text: widget.label,
+                        style: TextStyle(
+                          color: active
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    TextSpan(
-                      text: ' Hz',
-                      style:
-                          TextStyle(color: AppColors.textMuted, fontSize: 10),
-                    ),
-                  ]),
+                      if (!compact)
+                        TextSpan(
+                          text: ' Hz',
+                          style: TextStyle(
+                              color: AppColors.textMuted, fontSize: 10),
+                        ),
+                    ]),
+                  ),
                 ),
               ),
               Expanded(
@@ -143,22 +149,25 @@ class _BandSliderState extends State<BandSlider> {
                 child: Center(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 2 : 6, vertical: 3),
                     decoration: BoxDecoration(
                       color: active
                           ? color.withValues(alpha: 0.12)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: Text(
-                      '${formatGain(v)} dB',
-                      maxLines: 1,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: [const FontFeature.tabularFigures()],
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        compact ? formatGain(v) : '${formatGain(v)} dB',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: compact ? 10 : 11,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [const FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ),

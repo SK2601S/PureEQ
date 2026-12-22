@@ -193,12 +193,13 @@ class _SettingsDialog extends ConsumerWidget {
                         value: s.startWithWindows,
                         onChanged: n.setStartWithWindows,
                       ),
-                    _Switch(
-                      title: 'Close button hides to tray',
-                      subtitle: 'Off: the close button quits SK EQ.',
-                      value: s.closeToTray,
-                      onChanged: n.setCloseToTray,
-                    ),
+                    if (!Platform.isAndroid)
+                      _Switch(
+                        title: 'Close button hides to tray',
+                        subtitle: 'Off: the close button quits SK EQ.',
+                        value: s.closeToTray,
+                        onChanged: n.setCloseToTray,
+                      ),
 
                     // --- Sound ------------------------------------------------
                     const _Section('Sound'),
@@ -209,7 +210,7 @@ class _SettingsDialog extends ConsumerWidget {
                           'Live on ${sound.liveDevices.map((d) => d.name).join(', ')}',
                         SoundStatus.unsupported => Platform.isMacOS
                             ? 'Needs macOS 14.2 or later'
-                            : 'Preview only on this system',
+                            : 'Preview only on this device',
                         SoundStatus.needsPermission =>
                           'Needs permission — open for details',
                         SoundStatus.off => 'Turned off',

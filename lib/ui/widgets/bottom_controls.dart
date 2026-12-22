@@ -40,7 +40,7 @@ class BottomControls extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 12),
-          const _SavePresetButton(),
+          const SavePresetButton(),
         ],
       ),
     );
@@ -133,12 +133,23 @@ class AbCompareButton extends ConsumerWidget {
 
 /// Save Preset lights up (filled cyan + glow + dot) when there are unsaved
 /// changes, and stays quiet otherwise.
-class _SavePresetButton extends ConsumerWidget {
-  const _SavePresetButton();
+class SavePresetButton extends ConsumerWidget {
+  const SavePresetButton({super.key, this.compact = false});
+
+  /// Icon only (phones).
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dirty = ref.watch(eqProvider.select((s) => s.isDirty));
+    final style = FilledButton.styleFrom(
+      backgroundColor: dirty ? AppColors.accent : AppColors.surfaceHigh,
+      foregroundColor: dirty ? AppColors.onAccent : AppColors.textSecondary,
+      side: dirty ? null : BorderSide(color: AppColors.border),
+    );
+    final icon = Icon(
+        dirty ? Icons.bookmark_add_rounded : Icons.bookmark_border_rounded,
+        size: compact ? 20 : 18);
 
     return Tooltip(
       message: dirty
@@ -156,40 +167,37 @@ class _SavePresetButton extends ConsumerWidget {
                 ]
               : [],
         ),
-        child: FilledButton.icon(
-          onPressed: () => saveCurrentAsPreset(context, ref),
-          style: FilledButton.styleFrom(
-            backgroundColor: dirty ? AppColors.accent : AppColors.surfaceHigh,
-            foregroundColor:
-                dirty ? AppColors.onAccent : AppColors.textSecondary,
-            side: dirty ? null : BorderSide(color: AppColors.border),
-          ),
-          icon: Icon(
-              dirty
-                  ? Icons.bookmark_add_rounded
-                  : Icons.bookmark_border_rounded,
-              size: 18),
-          label: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Save Preset'),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                child: dirty
-                    ? Container(
-                        margin: const EdgeInsets.only(left: 8),
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: AppColors.onAccent,
-                          shape: BoxShape.circle,
-                        ),
-                      )
-                    : const SizedBox.shrink(),
+        child: compact
+            ? IconButton.filled(
+                onPressed: () => saveCurrentAsPreset(context, ref),
+                style: style,
+                icon: icon,
+              )
+            : FilledButton.icon(
+                onPressed: () => saveCurrentAsPreset(context, ref),
+                style: style,
+                icon: icon,
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Save Preset'),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      child: dirty
+                          ? Container(
+                              margin: const EdgeInsets.only(left: 8),
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: AppColors.onAccent,
+                                shape: BoxShape.circle,
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
       ),
     );
   }

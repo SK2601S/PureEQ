@@ -112,7 +112,9 @@ class _SoundDialog extends ConsumerWidget {
         children.add(Text(
           Platform.isMacOS
               ? 'Changing the real sound needs macOS 14.2 (Sonoma) or later. On this Mac the equalizer is a preview.'
-              : 'On this system SK EQ shows the equalizer but cannot change the system sound yet.',
+              : Platform.isAndroid
+                  ? "This phone doesn't let apps change the sound of other apps (Android's audio effects are blocked or missing), so the equalizer is a preview."
+                  : 'On this system SK EQ shows the equalizer but cannot change the system sound yet.',
           style: muted,
         ));
       case SoundStatus.needsPermission:
@@ -133,7 +135,7 @@ class _SoundDialog extends ConsumerWidget {
           style: muted,
         ));
         actions.add(FilledButton(
-            onPressed: () => n.setMacRealSound(true),
+            onPressed: () => n.setRealSound(true),
             child: const Text('Turn on')));
       case SoundStatus.notInstalled:
         children.add(Text(
@@ -165,7 +167,7 @@ class _SoundDialog extends ConsumerWidget {
       case SoundStatus.error:
         if (s.status == SoundStatus.error) {
           children.add(Text(
-              Platform.isMacOS
+              hasRealSoundSwitch
                   ? "Couldn't start the sound engine: ${s.error}"
                   : "Couldn't update Equalizer APO: ${s.error}",
               style: const TextStyle(color: AppColors.danger)));
@@ -217,9 +219,9 @@ class _SoundDialog extends ConsumerWidget {
             child: const Text('Choose devices'),
           ));
         }
-        if (Platform.isMacOS && s.status == SoundStatus.live) {
+        if (hasRealSoundSwitch && s.status == SoundStatus.live) {
           actions.add(TextButton(
-            onPressed: () => n.setMacRealSound(false),
+            onPressed: () => n.setRealSound(false),
             child: const Text('Turn off real sound'),
           ));
         }

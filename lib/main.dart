@@ -31,7 +31,21 @@ Future<void> main(List<String> args) async {
         Palette.of(Brightness.light, AccentColor.cyan)); // window background
   }
 
-  // --- Window setup -------------------------------------------------------
+  // --- Window setup (desktop) ---------------------------------------------
+  if (!Platform.isAndroid) await _setUpWindow(startHidden);
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        windowVisibleProvider.overrideWith((ref) => !startHidden),
+      ],
+      child: const SkEqApp(),
+    ),
+  );
+}
+
+Future<void> _setUpWindow(bool startHidden) async {
   // The native title bar is hidden so we can draw our own: on macOS the
   // traffic-light buttons stay visible, on Windows we render Windows 11
   // style caption buttons.
@@ -50,16 +64,6 @@ Future<void> main(List<String> args) async {
     await windowManager.show();
     await windowManager.focus();
   });
-
-  runApp(
-    ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        windowVisibleProvider.overrideWith((ref) => !startHidden),
-      ],
-      child: const SkEqApp(),
-    ),
-  );
 }
 
 /// SK EQ used to be called PureEQ. On Windows, settings live in a folder named

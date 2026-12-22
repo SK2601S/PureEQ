@@ -166,6 +166,14 @@ class UpdateNotifier extends Notifier<UpdateState> {
     final info = state.info;
     if (info == null || state.isBusy) return;
 
+    // Android: the browser downloads the APK and offers to install it (an
+    // app may only install APKs with an extra permission).
+    if (Platform.isAndroid) {
+      await _service.openLink(info.downloadUrl);
+      state = state.copyWith(status: UpdateStatus.openedInstaller);
+      return;
+    }
+
     _cancelRequested = false;
     state = state.copyWith(
       status: UpdateStatus.downloading,

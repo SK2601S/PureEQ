@@ -2,7 +2,7 @@
 
 *(formerly PureEQ)*
 
-A minimal, dark-mode 10-band system equalizer UI for **Windows** and **macOS**, built with Flutter.
+A minimal, dark-mode 10-band system equalizer for **Windows**, **macOS** and **Android**, built with Flutter.
 It has a glowing real-time spectrum visualizer, presets, bass and treble shelves, and master volume control.
 
 ## Download
@@ -11,6 +11,7 @@ Get the latest installer from **[Releases](https://github.com/SK2601S/PureEQ/rel
 
 - **Windows:** `SK-EQ-Setup-<version>.exe`
 - **macOS:** `SK-EQ-<version>.dmg`
+- **Android (9 or newer):** `SK-EQ-<version>.apk`. Open it on the phone and allow "Install unknown apps" for your browser when asked.
 
 After that, SK EQ updates itself (see [Updates](#updates)).
 
@@ -145,3 +146,14 @@ macOS 14.2 (Sonoma) added *process taps*, so SK EQ needs no driver on a Mac. The
 - **Permission:** the first time, macOS asks to let SK EQ record system audio. If it is denied, the status pill shows *Permission needed*. Turn on SK EQ under **System Settings → Privacy & Security → Screen & System Audio Recording**.
 - **On/off:** click the status pill and choose **Turn off real sound** to let apps play directly again.
 - **Bypass:** EQ OFF and A/B "B" send no filters, so you hear the original sound.
+
+## Real sound (Android)
+
+The Android app (`lib/ui/mobile_home_page.dart`, native code in `android/app/src/main/kotlin/…`) uses Android's **DynamicsProcessing** audio effect on the global output mix (audio session 0), so the sound of every app goes through it.
+
+- **Curve:** the effect has fixed bands, so SK EQ sends its curve as the level at 31 third-octave frequencies (20 Hz – 20 kHz), plus a negative preamp equal to the largest boost. A limiter catches what is left.
+- **Running in the background:** a foreground service with a quiet notification ("SK EQ is on") keeps the EQ working after the app is closed. **Turn off** in the notification, or the status pill in the app, stops it.
+- **Phones that block it:** some brands disable global audio effects. Then the status pill shows *Preview* and the app explains it.
+- **Spectrum:** Android reports only whether something is playing, so the bars show a preview animation while music plays.
+- **Updates:** the app finds new versions like the desktop apps; *Update now* downloads the APK in the browser.
+- **Signing:** every APK must be signed with the same key, or phones refuse the update. CI reads it from the `SKEQ_KEYSTORE_BASE64`, `SKEQ_KEYSTORE_PASSWORD`, `SKEQ_KEY_ALIAS` and `SKEQ_KEY_PASSWORD` secrets; local builds read `android/key.properties` (never committed). Back up the keystore: without it, users would have to uninstall before they can update.

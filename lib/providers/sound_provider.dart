@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../models/eq_band.dart';
 import '../models/eq_filter.dart';
+import '../services/android_audio_service.dart';
 import '../services/apo_service.dart';
 import '../services/mac_audio_service.dart';
 import 'eq_provider.dart';
@@ -13,6 +15,12 @@ import 'eq_provider.dart';
 final apoServiceProvider = Provider<ApoService>((ref) => ApoService());
 final macAudioServiceProvider =
     Provider<MacAudioService>((ref) => MacAudioService());
+final androidAudioServiceProvider =
+    Provider<AndroidAudioService>((ref) => AndroidAudioService());
+
+/// macOS and Android process the sound inside SK EQ, with an on/off switch
+/// ("Real sound"); Windows goes through Equalizer APO.
+bool get hasRealSoundSwitch => Platform.isMacOS || Platform.isAndroid;
 
 /// Whether (and where) SK EQ changes the real system sound.
 final soundProvider =
@@ -21,13 +29,14 @@ final soundProvider =
 enum SoundStatus {
   checking,
 
-  /// No system-wide processing on this system (macOS older than 14.2).
+  /// No system-wide processing on this system (macOS older than 14.2,
+  /// Android without the audio effect).
   unsupported,
 
   /// macOS: SK EQ may not record system audio (Privacy & Security).
   needsPermission,
 
-  /// macOS: the user turned real sound off.
+  /// macOS / Android: the user turned real sound off.
   off,
 
   /// Equalizer APO is not installed.
@@ -108,6 +117,7 @@ class SoundNotifier extends Notifier<SoundState> {
   /// (re)starts the audio engine.
   Future<void> refresh() async {
     if (Platform.isMacOS) return _refreshMac();
+    if (Platform.isAndroid) return _refreshAndroid();
     if (!Platform.isWindows) {
       state = const SoundState(status: SoundStatus.unsupported);
       return;
@@ -173,7 +183,7 @@ class SoundNotifier extends Notifier<SoundState> {
 
   // --- macOS -----------------------------------------------------------------
 
-  /// "Real sound" switch on macOS (persisted).
+  /// "Real sound" switch on macOS and Android (persisted).
   static const _macOffKey = 'skeq.macRealSoundOff';
 
   MacAudioService get _mac => ref.read(macAudioServiceProvider);
@@ -193,10 +203,26 @@ class SoundNotifier extends Notifier<SoundState> {
     }
   }
 
-  /// Turns real sound on or off on macOS.
-  Future<void> setMacRealSound(bool on) async {
+  /// Turns real sound on or off (macOS, Android).
+  Future<void> setRealSound(bool on) async {
     await ref.read(sharedPreferencesProvider).setBool(_macOffKey, !on);
-    await _refreshMac();
+    await refresh();
+  }
+
+  // --- Android ---------------------------------------------------------------
+
+  AndroidAudioService get _android => ref.read(androidAudioServiceProvider);
+
+  Future<void> _refreshAndroid() async {
+    _android.onState = _onMacState;
+    try {
+      final prefs = ref.read(sharedPreferencesProvider);
+      _onMacState(prefs.getBool(_macOffKey) ?? false
+          ? await _android.stop()
+          : await _android.start());
+    } catch (e) {
+      state = SoundState(status: SoundStatus.error, error: '$e');
+    }
   }
 
   Future<bool> openPrivacySettings() => _mac.openPrivacySettings();
@@ -225,14 +251,14 @@ class SoundNotifier extends Notifier<SoundState> {
   void _scheduleWrite() {
     if (!state.inControl) return;
     if (_writeTimer?.isActive ?? false) return;
-    final interval = Duration(milliseconds: Platform.isMacOS ? 30 : 80);
+    final interval = Duration(milliseconds: Platform.isWindows ? 80 : 30);
     final wait = interval - DateTime.now().difference(_lastWrite);
     _writeTimer = Timer(wait.isNegative ? Duration.zero : wait, _writeNow);
   }
 
   Future<void> _writeNow() async {
     final dir = _configDir;
-    if (dir == null && !Platform.isMacOS) return;
+    if (dir == null && Platform.isWindows) return;
     if (_writing) {
       _pendingWrite = true;
       return;
@@ -241,6 +267,11 @@ class SoundNotifier extends Notifier<SoundState> {
     _lastWrite = DateTime.now();
     final eq = ref.read(eqProvider);
     try {
+      if (Platform.isAndroid) {
+        await _android
+            .setFilters(eq.isProcessing ? eq.filters : const <EqBand>[]);
+        return;
+      }
       if (Platform.isMacOS) {
         final rate = _macSampleRate;
         if (rate != null) {

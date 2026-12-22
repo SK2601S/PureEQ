@@ -13,6 +13,7 @@ import '../services/tray_service.dart';
 import '../theme/app_theme.dart';
 import 'widgets/bass_treble_controls.dart';
 import 'widgets/bottom_controls.dart';
+import 'widgets/palette_fade.dart';
 import 'widgets/eq_panel.dart';
 import 'widgets/save_preset_dialog.dart';
 import 'widgets/top_bar.dart';
@@ -136,7 +137,7 @@ class _HomePageState extends ConsumerState<HomePage> with WindowListener {
         ref.watch(settingsProvider.select((s) => s.closeToTray));
     // Rebuild on theme / accent changes (and system light/dark switches,
     // which arrive through Theme). The palette has already been applied by
-    // SkEqApp; the body below is keyed by it, so everything redraws.
+    // SkEqApp; PaletteFade below rebuilds everything with it.
     ref.watch(settingsProvider.select((s) => (s.theme, s.accent)));
     Theme.of(context);
 
@@ -153,74 +154,44 @@ class _HomePageState extends ConsumerState<HomePage> with WindowListener {
         autofocus: true,
         child: Scaffold(
           backgroundColor: AppColors.background,
-          // Keyed by the palette: a theme/accent change rebuilds the whole
-          // screen (const widgets and cached painters included). The new
-          // colors fade in over the old screen, which stays fully opaque
-          // underneath, so even a dark ↔ light switch never flashes.
-          body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 380),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: _OpaqueWhileLeaving(animation),
-              child: child,
-            ),
-            layoutBuilder: (current, previous) => Stack(
-              fit: StackFit.expand,
-              children: [...previous, if (current != null) current],
-            ),
-            child: KeyedSubtree(
-              key: ValueKey(AppColors.palette.id),
-              child: Column(
-                children: [
-                  TopBar(
-                      closeTooltip: _tray.isAvailable && closeToTray
-                          ? 'Close to tray'
-                          : 'Close'),
-                  // New-version message: slides down under the title bar.
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: showUpdateBanner
-                          ? const UpdateBanner()
-                          : const SizedBox(width: double.infinity),
+          // A theme / accent change rebuilds the whole screen, fading in.
+          body: PaletteFade(
+            child: Column(
+              children: [
+                TopBar(
+                    closeTooltip: _tray.isAvailable && closeToTray
+                        ? 'Close to tray'
+                        : 'Close'),
+                // New-version message: slides down under the title bar.
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: showUpdateBanner
+                        ? const UpdateBanner()
+                        : const SizedBox(width: double.infinity),
+                  ),
+                ),
+                const Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 2, 20, 16),
+                    child: Column(
+                      children: [
+                        Expanded(child: EqPanel()),
+                        SizedBox(height: 14),
+                        BassTrebleControls(),
+                      ],
                     ),
                   ),
-                  const Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(20, 2, 20, 16),
-                      child: Column(
-                        children: [
-                          Expanded(child: EqPanel()),
-                          SizedBox(height: 14),
-                          BassTrebleControls(),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const BottomControls(),
-                ],
-              ),
+                ),
+                const BottomControls(),
+              ],
             ),
           ),
         ),
       ),
     );
   }
-}
-
-/// Follows [parent] while it runs forward (the new screen fading in) but
-/// stays at 1 while it runs in reverse (the old screen on its way out).
-class _OpaqueWhileLeaving extends Animation<double>
-    with AnimationWithParentMixin<double> {
-  _OpaqueWhileLeaving(this.parent);
-
-  @override
-  final Animation<double> parent;
-
-  @override
-  double get value =>
-      parent.status == AnimationStatus.reverse ? 1 : parent.value;
 }

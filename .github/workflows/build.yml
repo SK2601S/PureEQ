@@ -62,9 +62,58 @@ jobs:
           name: SK-EQ-macOS
           path: dist/*.dmg
 
+  # Android: SK-EQ-<version>.apk, signed with the release key from the
+  # SKEQ_KEYSTORE_* secrets (phones only accept an update signed with the
+  # same key). Without the secrets the job is skipped with a warning and
+  # the release goes out without an APK.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.SKEQ_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::SKEQ_KEYSTORE_BASE64 secret missing - no Android build"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/skeq-release.jks"
+          echo "SKEQ_KEYSTORE_FILE=$RUNNER_TEMP/skeq-release.jks" >> "$GITHUB_ENV"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        if: steps.key.outputs.ok == 'true'
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build APK
+        if: steps.key.outputs.ok == 'true'
+        env:
+          SKEQ_KEYSTORE_PASSWORD: ${{ secrets.SKEQ_KEYSTORE_PASSWORD }}
+          SKEQ_KEY_ALIAS: ${{ secrets.SKEQ_KEY_ALIAS }}
+          SKEQ_KEY_PASSWORD: ${{ secrets.SKEQ_KEY_PASSWORD }}
+        run: |
+          flutter build apk --release --dart-define=PUREEQ_UPDATE_URL="$PUREEQ_UPDATE_URL"
+          VERSION=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml)
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/SK-EQ-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          name: SK-EQ-Android
+          path: dist/*.apk
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos]
+    needs: [windows, macos, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -93,6 +142,7 @@ jobs:
           BASE="https://github.com/$REPO/releases/download/$TAG"
           EXE="SK-EQ-Setup-$VERSION.exe"
           DMG="SK-EQ-$VERSION.dmg"
+          APK="SK-EQ-$VERSION.apk"
           jq -n \
             --arg version "$VERSION" \
             --rawfile notes notes.md \
@@ -102,10 +152,18 @@ jobs:
             '{version: $version, notes: $notes, notesUrl: $notesUrl,
               windows: {url: $exe, sha256: $exeSha},
               macos: {url: $dmg, sha256: $dmgSha}}' > dist/latest.json
+          # Android entry only when the APK was built (release key present).
+          if [ -f "dist/$APK" ]; then
+            jq --arg apk "$BASE/$APK" --arg apkSha "$(sha256sum "dist/$APK" | cut -d' ' -f1)" \
+              '. + {android: {url: $apk, sha256: $apkSha}}' dist/latest.json > dist/latest.tmp
+            mv dist/latest.tmp dist/latest.json
+            cp "dist/$APK" dist/SK-EQ.apk
+          fi
           cat dist/latest.json
           # Version-less copies give permanent "latest" links for websites:
           #   https://github.com/<repo>/releases/latest/download/SK-EQ-Setup.exe
           #   https://github.com/<repo>/releases/latest/download/SK-EQ.dmg
+          #   https://github.com/<repo>/releases/latest/download/SK-EQ.apk
           cp "dist/$EXE" dist/SK-EQ-Setup.exe
           cp "dist/$DMG" dist/SK-EQ.dmg
       - uses: softprops/action-gh-release@v2
