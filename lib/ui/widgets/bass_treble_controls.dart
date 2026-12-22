@@ -123,18 +123,24 @@ class _ShelfControl extends StatelessWidget {
             child: GestureDetector(
               onDoubleTap: () => onChanged(0),
               child: SizedBox(
-                width: compact ? 58 : 68,
+                width: compact ? 64 : 68,
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 200),
                   textAlign: TextAlign.right,
-                  style: TextStyle(
+                  style: DefaultTextStyle.of(context).style.copyWith(
                     color: color,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     fontFeatures: [const FontFeature.tabularFigures()],
                   ),
-                  child: Text('${formatGain(value)} dB',
-                      textAlign: TextAlign.right),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text('${formatGain(value)} dB',
+                        maxLines: 1,
+                        softWrap: false,
+                        textAlign: TextAlign.right),
+                  ),
                 ),
               ),
             ),
