@@ -7,6 +7,10 @@
 #     git tag -a v1.1.0 -m "What's new in 1.1.0 ..." && git push origin v1.1.0
 #   The installers and latest.json are attached to a GitHub Release, and
 #   installed copies of SK EQ offer the update automatically.
+# - Windows + Android are released as soon as they are built. macOS runners
+#   are often queued for a long time, so the Mac build is added to the same
+#   release afterwards (job "release-macos"), which also adds the "macos"
+#   entry to latest.json. Until then Macs simply see no update.
 name: Build installers
 
 on:
@@ -113,7 +117,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos, android]
+    needs: [windows, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,17 +145,14 @@ jobs:
           git tag -l --format='%(contents)' "$TAG" > notes.md
           BASE="https://github.com/$REPO/releases/download/$TAG"
           EXE="SK-EQ-Setup-$VERSION.exe"
-          DMG="SK-EQ-$VERSION.dmg"
           APK="SK-EQ-$VERSION.apk"
           jq -n \
             --arg version "$VERSION" \
             --rawfile notes notes.md \
             --arg notesUrl "https://github.com/$REPO/releases/tag/$TAG" \
             --arg exe "$BASE/$EXE" --arg exeSha "$(sha256sum "dist/$EXE" | cut -d' ' -f1)" \
-            --arg dmg "$BASE/$DMG" --arg dmgSha "$(sha256sum "dist/$DMG" | cut -d' ' -f1)" \
             '{version: $version, notes: $notes, notesUrl: $notesUrl,
-              windows: {url: $exe, sha256: $exeSha},
-              macos: {url: $dmg, sha256: $dmgSha}}' > dist/latest.json
+              windows: {url: $exe, sha256: $exeSha}}' > dist/latest.json
           # Android entry only when the APK was built (release key present).
           if [ -f "dist/$APK" ]; then
             jq --arg apk "$BASE/$APK" --arg apkSha "$(sha256sum "dist/$APK" | cut -d' ' -f1)" \
@@ -162,11 +163,38 @@ jobs:
           cat dist/latest.json
           # Version-less copies give permanent "latest" links for websites:
           #   https://github.com/<repo>/releases/latest/download/SK-EQ-Setup.exe
-          #   https://github.com/<repo>/releases/latest/download/SK-EQ.dmg
           #   https://github.com/<repo>/releases/latest/download/SK-EQ.apk
+          #   (SK-EQ.dmg is added by release-macos)
           cp "dist/$EXE" dist/SK-EQ-Setup.exe
-          cp "dist/$DMG" dist/SK-EQ.dmg
       - uses: softprops/action-gh-release@v2
         with:
           body_path: notes.md
           files: dist/*
+
+  # Adds the Mac build to the release made above, and its entry to
+  # latest.json. Re-run this job alone if the Mac runner never started.
+  release-macos:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SK-EQ-macOS
+          path: dist
+      - name: Add the DMG and update latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          VERSION="${TAG#v}"
+          DMG="SK-EQ-$VERSION.dmg"
+          BASE="https://github.com/$REPO/releases/download/$TAG"
+          gh release download "$TAG" -R "$REPO" -p latest.json -D current
+          jq --arg dmg "$BASE/$DMG" --arg dmgSha "$(sha256sum "dist/$DMG" | cut -d' ' -f1)" \
+            '. + {macos: {url: $dmg, sha256: $dmgSha}}' current/latest.json > dist/latest.json
+          cat dist/latest.json
+          cp "dist/$DMG" dist/SK-EQ.dmg
+          gh release upload "$TAG" -R "$REPO" --clobber \
+            "dist/$DMG" dist/SK-EQ.dmg dist/latest.json
